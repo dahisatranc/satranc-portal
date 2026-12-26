@@ -1,0 +1,528 @@
+<!DOCTYPE html>
+<html lang="tr">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Satranç Notasyon Portalı</title>
+  <script src="https://cdn.tailwindcss.com"></script>
+  <script src="https://cdnjs.cloudflare.com/ajax/libs/chess.js/0.10.3/chess.min.js"></script>
+  <style>
+    body { background-color: #141416; color: #f4f4f5; font-family: system-ui, -apple-system, sans-serif; }
+    .board { display: grid; grid-template-columns: repeat(8, 1fr); grid-template-rows: repeat(8, 1fr); aspect-ratio: 1 / 1; user-select: none; }
+    .sq { display: flex; align-items: center; justify-content: center; font-size: clamp(1.7rem, 5vw, 3.2rem); line-height: 1; position: relative; }
+    .sq-light { background-color: #e8cfa8; color: #1a120b; }
+    .sq-dark { background-color: #a67144; color: #1a120b; }
+    .sq-last { box-shadow: inset 0 0 0 4px rgba(250, 204, 21, 0.8); }
+    .piece-w { color: #ffffff; text-shadow: 0 1px 2px rgba(0,0,0,0.85), 0 0 1px #000; }
+    .piece-b { color: #18181b; text-shadow: 0 1px 1px rgba(255,255,255,0.25); }
+    .coord-file { position: absolute; bottom: 2px; right: 4px; font-size: 0.65rem; font-weight: 700; opacity: 0.65; }
+    .coord-rank { position: absolute; top: 2px; left: 4px; font-size: 0.65rem; font-weight: 700; opacity: 0.65; }
+    .move-cell { cursor: pointer; transition: background 0.15s; }
+    .move-cell:hover { background-color: #3f3f46; }
+    .move-active { background-color: #d97706 !important; color: #ffffff !important; font-weight: 700; }
+  </style>
+</head>
+<body class="min-h-screen flex flex-col">
+
+  <!-- ÜST BAR -->
+  <header class="bg-zinc-900 border-b border-zinc-800 px-4 py-3 sticky top-0 z-20">
+    <div class="max-w-7xl mx-auto flex flex-wrap items-center justify-between gap-3">
+      <div class="flex items-center gap-2.5">
+        <span class="text-2xl text-amber-500">♞</span>
+        <h1 class="text-lg sm:text-xl font-bold tracking-tight text-zinc-100">Satranç Notasyon Portalı</h1>
+      </div>
+      <div class="flex flex-wrap items-center gap-2">
+        <label class="cursor-pointer bg-amber-600 hover:bg-amber-500 text-white text-sm font-medium px-3.5 py-2 rounded-lg transition flex items-center gap-2">
+          <span>Fotoğraf Yükle</span>
+          <input id="fileInput" type="file" accept="image/*" class="hidden" />
+        </label>
+        <label class="cursor-pointer bg-zinc-800 hover:bg-zinc-700 border border-zinc-700 text-zinc-100 text-sm font-medium px-3.5 py-2 rounded-lg transition flex items-center gap-2">
+          <span>Kamera ile Çek</span>
+          <input id="cameraInput" type="file" accept="image/*" capture="environment" class="hidden" />
+        </label>
+        <button id="openPasteBtn" class="bg-zinc-800 hover:bg-zinc-700 border border-zinc-700 text-zinc-100 text-sm font-medium px-3.5 py-2 rounded-lg transition">
+          Hamle Yapıştır
+        </button>
+      </div>
+    </div>
+  </header>
+
+  <!-- DURUM & HATA BİLDİRİM ALANI -->
+  <div class="max-w-7xl w-full mx-auto px-4 pt-3">
+    <div id="statusBox" class="hidden rounded-lg px-4 py-3 text-sm font-medium mb-3"></div>
+  </div>
+
+  <!-- ANA İÇERİK -->
+  <main class="max-w-7xl w-full mx-auto px-4 pb-8 flex-1 grid grid-cols-1 lg:grid-cols-12 gap-6">
+
+    <!-- SOL KOLON: TAHTA VE KONTROLLER -->
+    <section class="lg:col-span-7 flex flex-col gap-4">
+      <div class="bg-zinc-900 border border-zinc-800 rounded-xl p-3 sm:p-4 shadow-lg">
+        <div id="board" class="board w-full max-w-[560px] mx-auto rounded-lg overflow-hidden border-2 border-amber-900/60 shadow-inner"></div>
+
+        <!-- KONTROLLER -->
+        <div class="mt-4 flex flex-wrap items-center justify-between gap-3 max-w-[560px] mx-auto">
+          <div class="flex items-center gap-1.5">
+            <button id="btnStart" class="bg-zinc-800 hover:bg-zinc-700 text-zinc-100 px-3 py-2 rounded-lg text-sm font-medium border border-zinc-700 transition">Başa Dön</button>
+            <button id="btnPrev" class="bg-zinc-800 hover:bg-zinc-700 text-zinc-100 px-3.5 py-2 rounded-lg text-sm font-medium border border-zinc-700 transition">Geri</button>
+            <button id="btnNext" class="bg-zinc-800 hover:bg-zinc-700 text-zinc-100 px-3.5 py-2 rounded-lg text-sm font-medium border border-zinc-700 transition">İleri</button>
+            <button id="btnEnd" class="bg-zinc-800 hover:bg-zinc-700 text-zinc-100 px-3 py-2 rounded-lg text-sm font-medium border border-zinc-700 transition">Sona Git</button>
+          </div>
+          <div id="moveCounter" class="text-sm font-semibold text-amber-400">Hamle: 0 / 0</div>
+        </div>
+      </div>
+
+      <!-- GÖRSEL ÖNİZLEME -->
+      <div id="previewCard" class="hidden bg-zinc-900 border border-zinc-800 rounded-xl p-4">
+        <div class="flex items-center justify-between mb-3">
+          <h2 class="text-sm font-semibold text-zinc-300">Yüklenen Notasyon Kağıdı</h2>
+          <button id="btnRetryOcr" class="bg-amber-600 hover:bg-amber-500 text-white text-xs font-medium px-3 py-1.5 rounded-md transition">Tekrar Oku</button>
+        </div>
+        <img id="previewImg" alt="Notasyon Kağıdı" class="max-h-72 mx-auto rounded-lg border border-zinc-700 object-contain bg-black" />
+      </div>
+    </section>
+
+    <!-- SAĞ KOLON: NOTASYON TABLOSU & ÇÖZÜCÜ -->
+    <section class="lg:col-span-5 flex flex-col gap-4">
+
+      <!-- BELİRSİZ HAMLE ÇÖZÜCÜ KARTI -->
+      <div id="resolverCard" class="hidden bg-amber-950/40 border border-amber-600/60 rounded-xl p-4">
+        <h3 class="text-amber-400 font-bold text-sm mb-1">Belirsiz Hamle Tespit Edildi</h3>
+        <p id="resolverInfo" class="text-xs text-zinc-300 mb-3"></p>
+        <div class="mb-3">
+          <div class="text-xs text-zinc-400 mb-1.5">Önerilen yasal hamleler:</div>
+          <div id="suggestionsList" class="flex flex-wrap gap-1.5"></div>
+        </div>
+        <div class="flex flex-wrap gap-2">
+          <input id="manualMoveInput" type="text" placeholder="TSF hamle yaz (örn: Af3)" class="flex-1 min-w-[140px] bg-zinc-900 border border-zinc-700 rounded-lg px-3 py-1.5 text-sm text-zinc-100 focus:outline-none focus:border-amber-500" />
+          <button id="btnApplyManual" class="bg-amber-600 hover:bg-amber-500 text-white text-xs font-semibold px-3 py-1.5 rounded-lg transition">Uygula ve Devam Et</button>
+          <button id="btnSkipMove" class="bg-zinc-800 hover:bg-zinc-700 text-zinc-300 text-xs font-medium px-3 py-1.5 rounded-lg border border-zinc-700 transition">Atla</button>
+        </div>
+      </div>
+
+      <!-- NOTASYON TABLOSU -->
+      <div class="bg-zinc-900 border border-zinc-800 rounded-xl flex flex-col flex-1 overflow-hidden">
+        <div class="px-4 py-3 border-b border-zinc-800 flex items-center justify-between gap-2">
+          <h2 class="text-sm font-semibold text-zinc-200">Notasyon Listesi</h2>
+          <div class="flex items-center gap-1.5">
+            <button id="btnCopy" class="bg-zinc-800 hover:bg-zinc-700 border border-zinc-700 text-zinc-200 text-xs font-medium px-2.5 py-1.5 rounded-md transition">Notasyonu Kopyala</button>
+            <button id="btnDownload" class="bg-zinc-800 hover:bg-zinc-700 border border-zinc-700 text-zinc-200 text-xs font-medium px-2.5 py-1.5 rounded-md transition">İndir (.txt)</button>
+          </div>
+        </div>
+        <div class="overflow-y-auto max-h-[480px] p-2">
+          <table class="w-full text-sm border-collapse">
+            <thead class="text-xs text-zinc-400 border-b border-zinc-800">
+              <tr>
+                <th class="py-2 px-2 text-left w-12">#</th>
+                <th class="py-2 px-2 text-left">Beyaz</th>
+                <th class="py-2 px-2 text-left">Siyah</th>
+              </tr>
+            </thead>
+            <tbody id="movesBody" class="divide-y divide-zinc-800/60">
+              <tr><td colspan="3" class="text-center text-zinc-500 py-8 text-xs">Henüz hamle yüklenmedi.</td></tr>
+            </tbody>
+          </table>
+        </div>
+      </div>
+    </section>
+  </main>
+
+  <!-- HAMLE YAPIŞTIR MODAL -->
+  <div id="pasteModal" class="hidden fixed inset-0 bg-black/75 z-50 flex items-center justify-center p-4">
+    <div class="bg-zinc-900 border border-zinc-700 rounded-xl w-full max-w-lg p-5 shadow-2xl">
+      <div class="flex items-center justify-between mb-3">
+        <h2 class="text-base font-bold text-zinc-100">Hamle Metni Yapıştır</h2>
+        <button id="closePasteBtn" class="text-zinc-400 hover:text-white text-xl leading-none">&times;</button>
+      </div>
+      <p class="text-xs text-zinc-400 mb-3">TSF Türkçe notasyon hamlelerini yapıştırın (örnek: <span class="text-zinc-200">1. e4 e5 2. Af3 Ac6 3. Fb5 a6</span>):</p>
+      <textarea id="pasteTextarea" rows="7" class="w-full bg-zinc-950 border border-zinc-700 rounded-lg p-3 text-sm text-zinc-100 focus:outline-none focus:border-amber-500" placeholder="1. e4 e5 2. Af3 Ac6..."></textarea>
+      <div class="mt-4 flex justify-end gap-2">
+        <button id="cancelPasteBtn" class="bg-zinc-800 hover:bg-zinc-700 text-zinc-200 text-sm px-4 py-2 rounded-lg transition">Vazgeç</button>
+        <button id="applyPasteBtn" class="bg-amber-600 hover:bg-amber-500 text-white text-sm font-semibold px-4 py-2 rounded-lg transition">Tahtaya Aktar</button>
+      </div>
+    </div>
+  </div>
+
+  <script>
+    const WORKER_URL = "https://satranc-ocr.maliust.workers.dev";
+
+    const PIECE_UNICODE = {
+      wp: "♙", wn: "♘", wb: "♗", wr: "♖", wq: "♕", wk: "♔",
+      bp: "♟", bn: "♞", bb: "♝", br: "♜", bq: "♛", bk: "♚"
+    };
+
+    let lastImageBase64 = null;
+    let lastImageMime = "image/jpeg";
+
+    let rawMovesQueue = [];
+    let validatedMoves = []; // { sanEn, sanTr, fen, from, to, color, moveNo }
+    let currentIndex = -1;   // -1 başlangıç konumu
+    let chessValidator = new Chess();
+
+    // TSF Türkçe -> SAN (chess.js)
+    function tsfToSan(move) {
+      if (!move) return "";
+      let s = move.trim()
+        .replace(/0-0-0|O-O-O|o-o-o/gi, "O-O-O")
+        .replace(/0-0|O-O|o-o/gi, "O-O")
+        .replace(/Ş/g, "K").replace(/ş/g, "K")
+        .replace(/V/g, "Q").replace(/v/g, "Q")
+        .replace(/K/g, "R").replace(/k/g, "R")
+        .replace(/F/g, "B").replace(/f/g, "B")
+        .replace(/A/g, "N").replace(/a/g, "N")
+        .replace(/[!?]+/g, "");
+      return s;
+    }
+
+    // SAN (chess.js) -> TSF Türkçe
+    function sanToTsf(san) {
+      if (!san) return "";
+      if (san.startsWith("O-O-O") || san.startsWith("O-O")) return san;
+      return san
+        .replace(/^K/, "Ş")
+        .replace(/^Q/, "V")
+        .replace(/^R/, "K")
+        .replace(/^B/, "F")
+        .replace(/^N/, "A")
+        .replace(/=Q/g, "=V")
+        .replace(/=R/g, "=K")
+        .replace(/=B/g, "=F")
+        .replace(/=N/g, "=A");
+    }
+
+    function showStatus(msg, type = "info") {
+      const box = document.getElementById("statusBox");
+      box.classList.remove("hidden", "bg-red-950/70", "border-red-700", "text-red-200", "bg-emerald-950/70", "border-emerald-700", "text-emerald-200", "bg-zinc-800", "border-zinc-700", "text-zinc-200");
+      box.classList.add("border");
+      if (type === "error") box.classList.add("bg-red-950/70", "border-red-700", "text-red-200");
+      else if (type === "success") box.classList.add("bg-emerald-950/70", "border-emerald-700", "text-emerald-200");
+      else box.classList.add("bg-zinc-800", "border-zinc-700", "text-zinc-200");
+      box.textContent = msg;
+    }
+
+    function hideStatus() {
+      document.getElementById("statusBox").classList.add("hidden");
+    }
+
+    function renderBoard(fen, lastFrom = null, lastTo = null) {
+      const boardEl = document.getElementById("board");
+      boardEl.innerHTML = "";
+      const game = new Chess(fen);
+      const boardArr = game.board();
+      const files = ["a","b","c","d","e","f","g","h"];
+
+      for (let r = 0; r < 8; r++) {
+        for (let c = 0; c < 8; c++) {
+          const sqName = files[c] + (8 - r);
+          const sqDiv = document.createElement("div");
+          sqDiv.className = "sq " + ((r + c) % 2 === 0 ? "sq-light" : "sq-dark");
+          if (sqName === lastFrom || sqName === lastTo) sqDiv.classList.add("sq-last");
+
+          const piece = boardArr[r][c];
+          if (piece) {
+            const span = document.createElement("span");
+            span.className = piece.color === "w" ? "piece-w" : "piece-b";
+            span.textContent = PIECE_UNICODE[piece.color + piece.type];
+            sqDiv.appendChild(span);
+          }
+
+          if (c === 0) {
+            const rankSpan = document.createElement("span");
+            rankSpan.className = "coord-rank";
+            rankSpan.textContent = 8 - r;
+            sqDiv.appendChild(rankSpan);
+          }
+          if (r === 7) {
+            const fileSpan = document.createElement("span");
+            fileSpan.className = "coord-file";
+            fileSpan.textContent = files[c];
+            sqDiv.appendChild(fileSpan);
+          }
+          boardEl.appendChild(sqDiv);
+        }
+      }
+    }
+
+    function renderMovesTable() {
+      const body = document.getElementById("movesBody");
+      if (validatedMoves.length === 0) {
+        body.innerHTML = `<tr><td colspan="3" class="text-center text-zinc-500 py-8 text-xs">Henüz hamle yüklenmedi.</td></tr>`;
+        return;
+      }
+      let html = "";
+      for (let i = 0; i < validatedMoves.length; i += 2) {
+        const moveNo = Math.floor(i / 2) + 1;
+        const w = validatedMoves[i];
+        const b = validatedMoves[i + 1];
+        html += `<tr>
+          <td class="py-1.5 px-2 text-zinc-500 font-mono text-xs">${moveNo}.</td>
+          <td class="py-1.5 px-2 rounded move-cell ${currentIndex === i ? "move-active" : ""}" onclick="goToMove(${i})">${w.sanTr}</td>
+          <td class="py-1.5 px-2 rounded ${b ? "move-cell" : ""} ${currentIndex === i + 1 ? "move-active" : ""}" ${b ? `onclick="goToMove(${i + 1})"` : ""}>${b ? b.sanTr : ""}</td>
+        </tr>`;
+      }
+      body.innerHTML = html;
+      const activeEl = body.querySelector(".move-active");
+      if (activeEl) activeEl.scrollIntoView({ block: "nearest" });
+    }
+
+    function updateCounter() {
+      document.getElementById("moveCounter").textContent = `Hamle: ${currentIndex + 1} / ${validatedMoves.length}`;
+    }
+
+    function goToMove(idx) {
+      if (validatedMoves.length === 0) {
+        currentIndex = -1;
+        renderBoard(new Chess().fen());
+      } else {
+        currentIndex = Math.max(-1, Math.min(idx, validatedMoves.length - 1));
+        if (currentIndex === -1) {
+          renderBoard(new Chess().fen());
+        } else {
+          const m = validatedMoves[currentIndex];
+          renderBoard(m.fen, m.from, m.to);
+        }
+      }
+      renderMovesTable();
+      updateCounter();
+    }
+
+    // BELİRSİZ HAMLE ÇÖZÜCÜ
+    function getSimilarLegalMoves(badMoveTsf) {
+      const legal = chessValidator.moves();
+      const target = badMoveTsf.toLowerCase();
+      return legal
+        .map(m => {
+          const tr = sanToTsf(m);
+          let score = 0;
+          const tl = tr.toLowerCase();
+          if (tl[0] === target[0]) score += 2;
+          if (tl.slice(-2) === target.slice(-2)) score += 3;
+          for (const ch of target) if (tl.includes(ch)) score += 0.5;
+          return { san: m, tr, score };
+        })
+        .sort((a, b) => b.score - a.score)
+        .slice(0, 8);
+    }
+
+    function showResolver(badMove) {
+      const card = document.getElementById("resolverCard");
+      const info = document.getElementById("resolverInfo");
+      const list = document.getElementById("suggestionsList");
+      const turnText = chessValidator.turn() === "w" ? "Beyaz" : "Siyah";
+      const moveNo = Math.floor(validatedMoves.length / 2) + 1;
+
+      info.textContent = `${moveNo}. hamle (${turnText}) için okunan "${badMove}" hamlesi geçerli değil. Doğrusunu seçin veya yazın:`;
+      list.innerHTML = "";
+      getSimilarLegalMoves(badMove).forEach(s => {
+        const btn = document.createElement("button");
+        btn.className = "bg-zinc-800 hover:bg-amber-600 border border-zinc-600 text-zinc-100 text-xs font-semibold px-2.5 py-1 rounded-md transition";
+        btn.textContent = s.tr;
+        btn.onclick = () => {
+          applyAndContinue(s.san);
+        };
+        list.appendChild(btn);
+      });
+      document.getElementById("manualMoveInput").value = badMove;
+      card.classList.remove("hidden");
+    }
+
+    function hideResolver() {
+      document.getElementById("resolverCard").classList.add("hidden");
+    }
+
+    function applyAndContinue(sanEn) {
+      const res = chessValidator.move(sanEn, { sloppy: true });
+      if (!res) {
+        showStatus(`"${sanToTsf(sanEn)}" bu konumda yasal bir hamle değil.`, "error");
+        return;
+      }
+      validatedMoves.push({
+        sanEn: res.san,
+        sanTr: sanToTsf(res.san),
+        fen: chessValidator.fen(),
+        from: res.from,
+        to: res.to,
+        color: res.color
+      });
+      hideResolver();
+      rawMovesQueue.shift();
+      processQueue();
+    }
+
+    function processQueue() {
+      while (rawMovesQueue.length > 0) {
+        const raw = rawMovesQueue[0];
+        const sanCandidate = tsfToSan(raw);
+        const res = chessValidator.move(sanCandidate, { sloppy: true });
+        if (!res) {
+          goToMove(validatedMoves.length - 1);
+          showResolver(raw);
+          return;
+        }
+        validatedMoves.push({
+          sanEn: res.san,
+          sanTr: sanToTsf(res.san),
+          fen: chessValidator.fen(),
+          from: res.from,
+          to: res.to,
+          color: res.color
+        });
+        rawMovesQueue.shift();
+      }
+      hideResolver();
+      goToMove(validatedMoves.length - 1);
+      showStatus(`${validatedMoves.length} yarım hamle başarıyla doğrulandı ve tahtaya aktarıldı.`, "success");
+    }
+
+    function startNewGameFromMoves(movesArray) {
+      chessValidator = new Chess();
+      validatedMoves = [];
+      currentIndex = -1;
+      rawMovesQueue = movesArray.map(m => String(m || "").trim()).filter(Boolean);
+      if (rawMovesQueue.length === 0) {
+        showStatus("Geçerli hamle bulunamadı.", "error");
+        return;
+      }
+      processQueue();
+    }
+
+    // GELİŞMİŞ JSON TEMİZLEME & KURTARMA
+    function parseOcrJson(rawText) {
+      let cleaned = rawText.replace(/```json/gi, "").replace(/```/g, "").trim();
+      const start = cleaned.indexOf("[");
+      if (start !== -1) cleaned = cleaned.slice(start);
+      try {
+        return JSON.parse(cleaned);
+      } catch (e) {
+        const lastBrace = cleaned.lastIndexOf("}");
+        if (lastBrace !== -1) {
+          const salvaged = cleaned.slice(0, lastBrace + 1) + "]";
+          return JSON.parse(salvaged);
+        }
+        throw new Error("OCR yanıtı geçerli JSON olarak ayrıştırılamadı.");
+      }
+    }
+
+    // WORKER ÜZERİNDEN OCR
+    async function runOcr() {
+      if (!lastImageBase64) return;
+      showStatus("Notasyon kağıdı okunuyor, lütfen bekleyin...", "info");
+      hideResolver();
+      try {
+        const response = await fetch(WORKER_URL, {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ imageBase64: lastImageBase64, mimeType: lastImageMime })
+        });
+        const data = await response.json();
+        if (!response.ok || data.error) {
+          throw new Error(data.error?.message || data.error || `HTTP ${response.status} Hatası`);
+        }
+        const text = data.candidates?.[0]?.content?.parts?.[0]?.text || "";
+        if (!text) throw new Error("Görselden metin döndürülemedi.");
+
+        const rows = parseOcrJson(text);
+        const flatMoves = [];
+        for (const r of rows) {
+          if (r.beyaz) flatMoves.push(r.beyaz);
+          if (r.siyah) flatMoves.push(r.siyah);
+        }
+        startNewGameFromMoves(flatMoves);
+      } catch (err) {
+        showStatus("Okuma hatası: " + err.message, "error");
+      }
+    }
+
+    function handleImageFile(file) {
+      if (!file) return;
+      lastImageMime = file.type || "image/jpeg";
+      const reader = new FileReader();
+      reader.onload = () => {
+        const dataUrl = reader.result;
+        document.getElementById("previewImg").src = dataUrl;
+        document.getElementById("previewCard").classList.remove("hidden");
+        lastImageBase64 = dataUrl.split(",")[1];
+        runOcr();
+      };
+      reader.readAsDataURL(file);
+    }
+
+    function buildTsfText() {
+      let out = [];
+      for (let i = 0; i < validatedMoves.length; i += 2) {
+        const no = Math.floor(i / 2) + 1;
+        const w = validatedMoves[i].sanTr;
+        const b = validatedMoves[i + 1] ? " " + validatedMoves[i + 1].sanTr : "";
+        out.push(`${no}. ${w}${b}`);
+      }
+      return out.join("\n");
+    }
+
+    // OLAY DİNLEYİCİLERİ
+    document.getElementById("fileInput").addEventListener("change", e => handleImageFile(e.target.files[0]));
+    document.getElementById("cameraInput").addEventListener("change", e => handleImageFile(e.target.files[0]));
+    document.getElementById("btnRetryOcr").addEventListener("click", runOcr);
+
+    document.getElementById("btnStart").addEventListener("click", () => goToMove(-1));
+    document.getElementById("btnPrev").addEventListener("click", () => goToMove(currentIndex - 1));
+    document.getElementById("btnNext").addEventListener("click", () => goToMove(currentIndex + 1));
+    document.getElementById("btnEnd").addEventListener("click", () => goToMove(validatedMoves.length - 1));
+
+    document.addEventListener("keydown", e => {
+      if (["INPUT", "TEXTAREA"].includes(document.activeElement.tagName)) return;
+      if (e.key === "ArrowLeft") goToMove(currentIndex - 1);
+      if (e.key === "ArrowRight") goToMove(currentIndex + 1);
+    });
+
+    document.getElementById("btnApplyManual").addEventListener("click", () => {
+      const val = document.getElementById("manualMoveInput").value.trim();
+      if (!val) return;
+      applyAndContinue(tsfToSan(val));
+    });
+
+    document.getElementById("btnSkipMove").addEventListener("click", () => {
+      hideResolver();
+      rawMovesQueue.shift();
+      processQueue();
+    });
+
+    // MODAL
+    const pasteModal = document.getElementById("pasteModal");
+    document.getElementById("openPasteBtn").addEventListener("click", () => pasteModal.classList.remove("hidden"));
+    document.getElementById("closePasteBtn").addEventListener("click", () => pasteModal.classList.add("hidden"));
+    document.getElementById("cancelPasteBtn").addEventListener("click", () => pasteModal.classList.add("hidden"));
+    document.getElementById("applyPasteBtn").addEventListener("click", () => {
+      const text = document.getElementById("pasteTextarea").value;
+      pasteModal.classList.add("hidden");
+      hideStatus();
+      const tokens = text
+        .replace(/\{[^}]*\}/g, " ")
+        .replace(/\d+\.(\.\.)?/g, " ")
+        .split(/\s+/)
+        .map(t => t.trim())
+        .filter(t => t && !/^(1-0|0-1|1\/2-1\/2|\*)$/.test(t));
+      startNewGameFromMoves(tokens);
+    });
+
+    // KOPYALA & İNDİR
+    document.getElementById("btnCopy").addEventListener("click", async () => {
+      if (validatedMoves.length === 0) return;
+      await navigator.clipboard.writeText(buildTsfText());
+      showStatus("Notasyon panoya kopyalandı.", "success");
+    });
+
+    document.getElementById("btnDownload").addEventListener("click", () => {
+      if (validatedMoves.length === 0) return;
+      const blob = new Blob([buildTsfText()], { type: "text/plain;charset=utf-8" });
+      const a = document.createElement("a");
+      a.href = URL.createObjectURL(blob);
+      a.download = "satranc-notasyon.txt";
+      a.click();
+      URL.revokeObjectURL(a.href);
+    });
+
+    // Başlangıç tahtasını çiz
+    renderBoard(new Chess().fen());
+  </script>
+</body>
+</html>
